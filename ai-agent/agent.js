@@ -121,7 +121,7 @@ You are an expert AI agent playing a hotel tycoon simulation. Your ONLY goal is 
 
 1. **Build rooms, then upgrade them.** Build rooms to 4+ total, then upgrade the lowest-level ones — Level 4 earns 12× Level 1 rent. The system auto-upgrades when idle; focus LLM turns on building new rooms.
 2. **Buy materials ONLY when you have a real shortfall.** Only buy if \`materialShortfall.forRoom\` shows a gap, OR \`upgradeTargets.length > 0\` and steel < 6, AND your cash after the purchase will still be ≥ $1,500. Never buy to pre-stock: if all shortfalls are zero, output \`wait\`. Never exceed 50 wood / 80 concrete / 20 steel.
-3. **Housekeeper discipline.** Hire 1 housekeeper when \`roomSummary.dirty > 0\`. Cap: 1 per 2 dirty rooms. Hire a 2nd at dirty=2 — dirty rooms lock out revenue until cleaned. Fire excess housekeepers when dirty=0.
+3. **Housekeeper discipline.** Hire 1 housekeeper when \`roomSummary.dirty > 0\`. Cap: 1 per 2 dirty rooms. Hire a 2nd at dirty=2 — dirty rooms lock out revenue until cleaned. **NEVER fire the last housekeeper while \`roomSummary.dirty > 0\`** — the system will immediately re-hire, wasting $30 and a turn. Only fire when dirty=0.
 4. **Receptionist.** Hire 1 receptionist per 4 ready rooms (max 3 total). At $40 it earns back its cost within minutes via improved booking rates. The system auto-hires the first one; do not re-hire once dismissed.
 5. **Hire 1 builder when rooms are building.** Builder costs $75 and cuts construction time in half — pays back within 5 turns. Fire all builders the moment \`roomSummary.building = 0\`.
 6. **Room upgrades — steel is critical.** Lvl 4 earns 12× Lvl 1 — upgrade rooms once wood ≥ 12 and steel ≥ 6. Note: building restaurant+parking uses 10 steel total, leaving only 5 of the starting 15. Buy 1 steel immediately if upgradeTargets.length > 0 and steel < 6.
@@ -506,6 +506,11 @@ function clampActionToAffordability(action, gs) {
     }
     if (orig === 'fire_staff') {
         const t = p.type;
+        // Never let the LLM fire the last housekeeper while dirty rooms exist — the override
+        // will immediately re-hire, wasting $30 and a turn. Block the action instead.
+        if (t === 'housekeeper' && gs.roomSummary?.dirty > 0 && (gs.staff?.housekeeper || 0) <= 1) {
+            return { action: { action: 'wait', params: {}, reasoning: `[clamped: cannot fire last housekeeper while ${gs.roomSummary.dirty} dirty room(s) remain]` }, clamped: true, from: orig };
+        }
         const ok =
             (t === 'housekeeper' && af.canFireHousekeeper) ||
             (t === 'builder' && af.canFireBuilder) ||
@@ -521,7 +526,7 @@ function clampActionToAffordability(action, gs) {
 
 // ─── One agent tick ───────────────────────────────────────────────────────────
 async function tick(page, turn, logger, session) {
-    const gs = await readState(page);
+    let gs = await readState(page);
     if (!gs) { console.warn('[agent] State unavailable, skipping'); return; }
     const C = await page.evaluate(() => window.CONSTANTS);
     if (!C) { console.warn('[agent] CONSTANTS unavailable, skipping'); return; }
@@ -537,7 +542,7 @@ async function tick(page, turn, logger, session) {
     const estimatedGrossRevenue = Math.max(0, cashDelta + wagesThisTick);
 
     // ── Console summary line ──
-    const rs = gs.roomSummary;
+    let rs = gs.roomSummary;
     const delta = cashDelta >= 0 ? `+$${cashDelta}` : `-$${Math.abs(cashDelta)}`;
     console.log(
         `[T${String(turn).padStart(3)}] $${gs.cash.toLocaleString().padStart(7)} (${delta.padStart(6)})` +
@@ -578,20 +583,10 @@ async function tick(page, turn, logger, session) {
         // Don't return — continue to LLM for the main action this turn
     }
 
-    // ── Pre-LLM override: hire builder when rooms building and none on crew ──
-    // Passive build rate is now 0.5%/s — builder (3.2%/s at 4×) is essential for timely construction
-    if (rs.building > 0 && gs.staff.builder === 0 && gs.affordability.canHireBuilder) {
-        const override = { action: 'hire_staff', params: { type: 'builder' }, reasoning: `[auto] ${rs.building} room(s) building, no builder — construction would take ~50s vs ~20s` };
-        console.log(`         ⚡ override → hire_staff {builder} (${rs.building} building, 0 builders)`);
-        logger.write({ type: 'override', turn, ...override });
-        session.actionCounts['hire_staff'] = (session.actionCounts['hire_staff'] || 0) + 1;
-        await execute(page, override);
-        return;
-    }
-
     // ── Pre-LLM override: proactively buy steel when upgrade targets exist but steel is short ──
     // Starting steel (15) minus restaurant (4) + parking (6) = 5 — just 1 below the 6 needed.
     // Without this, upgrades never happen because canUpgradeRoom stays false.
+    // NOTE: do NOT return after buying steel — fall through so upgrade_room can fire this same turn.
     if (gs.upgradeTargets.length > 0 && gs.materials.steel < C.upgradeRoomCost.steel) {
         const shortfall = C.upgradeRoomCost.steel - gs.materials.steel;
         const steelPrice = (gs.marketPrices?.steel) || C.materials.steel.basePrice;
@@ -602,23 +597,40 @@ async function tick(page, turn, logger, session) {
             logger.write({ type: 'override', turn, ...override });
             session.actionCounts['buy_material'] = (session.actionCounts['buy_material'] || 0) + 1;
             await execute(page, override);
-            return;
+            // Re-read state so the upgrade check below sees the updated steel count
+            gs = await readState(page);
+            if (!gs) return;
+            rs = gs.roomSummary;
         }
     }
 
     // ── Pre-LLM override: auto-upgrade room ──
-    // Fires when: affordable AND a vacant clean guest room exists AND 4+ rooms built.
-    // Upgrade and construction can proceed simultaneously — removed the rs.building===0 gate.
-    // With 4+ rooms, upgrading is better ROI than adding another level-1 room (lvl4 = 12× rent)
-    const upgradeReady = gs.affordability.canUpgradeRoom && gs.upgradeTargets.length > 0;
-    const upgradeCondition = upgradeReady && (gs.builtCount >= 4 || !gs.affordability.canBuildRoom && gs.builtCount >= 3);
-    if (upgradeCondition) {
-        const t = gs.upgradeTargets[0];
-        const override = { action: 'upgrade_room', params: { f: t.f, r: t.r, c: t.c }, reasoning: `[auto] Upgrade room (${t.f},${t.r},${t.c}) lvl ${t.level} → ${t.level + 1} for higher rent` };
-        console.log(`         ⚡ override → upgrade_room (${t.f},${t.r},${t.c}) lvl ${t.level}`);
+    // Fires when: affordable AND a vacant clean guest room exists AND 3+ guest rooms built.
+    // Placed BEFORE builder-hire so upgrades are not blocked by simultaneous construction.
+    // Threshold lowered to builtCount >= 3 — at 3+ guest rooms upgrades give better ROI than
+    // adding another level-1 room ($35+ rent vs $15 rent per checkout).
+    {
+        const upgradeReady = gs.affordability.canUpgradeRoom && gs.upgradeTargets.length > 0;
+        const upgradeCondition = upgradeReady && gs.builtCount >= 3;
+        if (upgradeCondition) {
+            const t = gs.upgradeTargets[0];
+            const override = { action: 'upgrade_room', params: { f: t.f, r: t.r, c: t.c }, reasoning: `[auto] Upgrade room (${t.f},${t.r},${t.c}) lvl ${t.level} → ${t.level + 1} for higher rent` };
+            console.log(`         ⚡ override → upgrade_room (${t.f},${t.r},${t.c}) lvl ${t.level}`);
+            logger.write({ type: 'override', turn, ...override });
+            session.actionCounts['upgrade_room'] = (session.actionCounts['upgrade_room'] || 0) + 1;
+            session.roomsUpgraded = (session.roomsUpgraded || 0) + 1;
+            await execute(page, override);
+            return;
+        }
+    }
+
+    // ── Pre-LLM override: hire builder when rooms building and none on crew ──
+    // Passive build rate is now 0.5%/s — builder (3.2%/s at 4×) is essential for timely construction
+    if (rs.building > 0 && gs.staff.builder === 0 && gs.affordability.canHireBuilder) {
+        const override = { action: 'hire_staff', params: { type: 'builder' }, reasoning: `[auto] ${rs.building} room(s) building, no builder — construction would take ~50s vs ~20s` };
+        console.log(`         ⚡ override → hire_staff {builder} (${rs.building} building, 0 builders)`);
         logger.write({ type: 'override', turn, ...override });
-        session.actionCounts['upgrade_room'] = (session.actionCounts['upgrade_room'] || 0) + 1;
-        session.roomsUpgraded = (session.roomsUpgraded || 0) + 1;
+        session.actionCounts['hire_staff'] = (session.actionCounts['hire_staff'] || 0) + 1;
         await execute(page, override);
         return;
     }

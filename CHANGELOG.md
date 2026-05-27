@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.36] - 2026-05-27
+### Fixed
+- **Upgrade never fires — override ordering race** (`ai-agent/agent.js`) — the hire-builder override (line 583) ran before the auto-upgrade check and returned early, preventing upgrades even when `upgradeTargets.length > 0` and steel was sufficient; re-ordered so the upgrade check fires first, builder hire fires after
+- **Steel buy doesn't fall through to upgrade** (`ai-agent/agent.js`) — when the proactive steel buy fired and found `steel < 6`, it purchased the steel and `return`ed, then on the next turn the upgradeable room was occupied by a guest before the upgrade could fire; fix: after the steel purchase, re-read game state in-place and fall through to the upgrade check so both happen in the same agent turn
+- **`gs`/`rs` now mutable for in-turn state re-read** (`ai-agent/agent.js`) — `const gs`/`const rs` at top of `tick()` changed to `let` to support in-turn state refresh after the steel-buy override
+- **LLM fires last housekeeper while dirty rooms exist** (`ai-agent/agent.js`) — agent fired the sole housekeeper at T21 (dirty=2) and T27 (dirty=1), wasting $60 in immediate re-hire fees and 2 turns; `clampActionToAffordability` now blocks `fire_staff {housekeeper}` when `dirty > 0` and only 1 HK is on staff; system prompt updated with explicit rule: "NEVER fire last housekeeper while dirty > 0"
+- **Upgrade condition threshold too high** (`ai-agent/agent.js`) — `upgradeCondition` required `builtCount >= 4`; lowered to `builtCount >= 3` because at 3 guest rooms upgrading a level-1 room ($35+ rent) already beats building a 4th level-1 room ($15 rent)
+
 ## [0.3.35] - 2026-05-26
 ### Fixed
 - **Upgrades never fired — steel shortfall** (`ai-agent/agent.js`) — restaurant+parking builds consume 10 of the 15 starting steel units, leaving 5; upgrade requires 6; a new pre-LLM override now proactively buys the shortfall when `upgradeTargets.length > 0 && steel < 6`; across 40 turns zero upgrades were applied despite 6+ level-1 rooms and $88k cash
