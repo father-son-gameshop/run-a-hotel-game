@@ -125,7 +125,7 @@ You are an expert AI agent playing a hotel tycoon simulation. Your ONLY goal is 
 4. **Receptionist.** Hire 1 receptionist per 4 ready rooms (max 3 total). At $40 it earns back its cost within minutes via improved booking rates. The system auto-hires the first one; do not re-hire once dismissed.
 5. **Hire 1 builder when rooms are building.** Builder costs $75 and cuts construction time in half — pays back within 5 turns. Fire all builders the moment \`roomSummary.building = 0\`.
 6. **Room upgrades — steel is critical.** Lvl 4 earns 12× Lvl 1 — upgrade rooms once wood ≥ 12 and steel ≥ 6. Note: building restaurant+parking uses 10 steel total, leaving only 5 of the starting 15. Buy 1 steel immediately if upgradeTargets.length > 0 and steel < 6.
-7. **Build rooms to fill capacity.** More rooms = more simultaneous guests = more income.
+7. **Keep building rooms aggressively.** Booking rate scales with room count — the game runs more booking attempts per tick as you build more rooms. Do NOT stop building because vacancyRate is high; a high vacancyRate at 20+ rooms is normal and will self-correct. Pause building only if cash < $3,000 AND vacancyRate > 70%.
 8. **Set speed to 4×** on turn 1 — idle time is wasted money.
 9. **Build 1 restaurant ASAP** — the moment you can afford it. Costs $800 cash + 10 wood + 15 concrete + 4 steel. $1.50/s passive income ($6/s at 4× speed) — better ROI than any room. Hire 1 chef right after. **Only build 1 restaurant total.**
 10. **Build 1 parking lot right after the restaurant.** Costs $600 cash + 20 concrete + 6 steel. $1.00/s passive income ($4/s at 4×). Hire 1 valet immediately. **Only build 1 parking lot total.**
@@ -152,7 +152,7 @@ Return ONLY a valid JSON object — no markdown, no explanation outside the JSON
 
 Notes:
 - build_room: takes no params — builds the next guest suite (respects max room cap).
-- build_restaurant / build_parking: no params — amenities on the next empty guest-floor cell (or new floor).
+- build_restaurant / build_parking: no params — builds a standalone ground-level structure next to the hotel (left/right). One of each max. Check groundFacilities.restaurant/parking === null before building.
   Restaurant earns $1.50/s passive income (only $0.75/s without a chef). Each chef adds +25% (max 3).
   Parking earns $1.00/s passive income (only $0.50/s without a valet). Each valet adds +25% (max 3).
   Both also improve walk-in booking odds. Both have better ROI than a new room — build ASAP after 3+ rooms.
@@ -311,15 +311,13 @@ async function readState(page) {
                     materials.concrete >= costs.buildRoom.concrete &&
                     materials.wood >= costs.buildRoom.wood,
                 canBuildRestaurant: restaurantButtonEnabled &&
-                    canPlaceRoom &&
-                    facilityCount.restaurant === 0 &&
+                    !(s.groundFacilities && s.groundFacilities.restaurant) &&
                     gs_cash >= costs.buildRestaurant.cash &&
                     materials.concrete >= costs.buildRestaurant.concrete &&
                     materials.wood >= costs.buildRestaurant.wood &&
                     materials.steel >= costs.buildRestaurant.steel,
                 canBuildParking: parkingButtonEnabled &&
-                    canPlaceRoom &&
-                    facilityCount.parking === 0 &&
+                    !(s.groundFacilities && s.groundFacilities.parking) &&
                     gs_cash >= costs.buildParking.cash &&
                     materials.concrete >= costs.buildParking.concrete &&
                     materials.steel >= costs.buildParking.steel,
@@ -336,8 +334,8 @@ async function readState(page) {
                 canFireBuilder: s.staff.builder > 0 && rooms.filter(r => r.status === 'building').length === 0,
                 canFireReceptionist: s.staff.receptionist > 0 &&
                     s.staff.receptionist > Math.min(3, Math.max(1, Math.floor(builtCount / 2))),
-                canHireChef:  facilityCount.restaurant > 0 && gs_cash >= C.staff.chef.cost  && (s.staff.chef  || 0) < 3,
-                canHireValet: facilityCount.parking    > 0 && gs_cash >= C.staff.valet.cost && (s.staff.valet || 0) < 3,
+                canHireChef:  (s.groundFacilities?.restaurant?.status === 'ready' || facilityCount.restaurantReady > 0) && gs_cash >= C.staff.chef.cost  && (s.staff.chef  || 0) < 3,
+                canHireValet: (s.groundFacilities?.parking?.status    === 'ready' || facilityCount.parkingReady    > 0) && gs_cash >= C.staff.valet.cost && (s.staff.valet || 0) < 3,
                 canFireChef:  (s.staff.chef  || 0) > 0,
                 canFireValet: (s.staff.valet || 0) > 0,
             },
@@ -355,7 +353,18 @@ async function readState(page) {
                     concrete: Math.max(0, (costs.buildParking.concrete || 0) - materials.concrete),
                     steel:    Math.max(0, (costs.buildParking.steel    || 0) - materials.steel),
                 },
-            }
+            },
+            groundFacilities: {
+                restaurant: s.groundFacilities?.restaurant
+                    ? { status: s.groundFacilities.restaurant.status, buildProgress: Math.round(s.groundFacilities.restaurant.buildProgress) }
+                    : null,
+                parking: s.groundFacilities?.parking
+                    ? { status: s.groundFacilities.parking.status, buildProgress: Math.round(s.groundFacilities.parking.buildProgress) }
+                    : null,
+            },
+            vacancyRate: builtCount > 0
+                ? Math.round((rooms.filter(r => r.status === 'ready' && !r.occupied).length / builtCount) * 100)
+                : 0,
         };
     });
 }
@@ -771,9 +780,10 @@ async function tick(page, turn, logger, session) {
     // ── Ask LLM ──
     const allowed = validActionsThisTurn(gs);
     const fc = gs.facilityCount;
+    const gf = gs.groundFacilities || {};
     const facilityNote = [
-        fc.restaurant > 0 ? `restaurant already built (${fc.restaurantReady > 0 ? 'ready' : 'building'}) — do NOT build another` : null,
-        fc.parking > 0    ? `parking already built (${fc.parkingReady    > 0 ? 'ready' : 'building'}) — do NOT build another`    : null,
+        (gf.restaurant || fc.restaurant > 0) ? `restaurant already built (${gf.restaurant?.status || (fc.restaurantReady > 0 ? 'ready' : 'building')}) — do NOT build another` : null,
+        (gf.parking    || fc.parking    > 0) ? `parking already built (${gf.parking?.status    || (fc.parkingReady    > 0 ? 'ready' : 'building')}) — do NOT build another`    : null,
     ].filter(Boolean).join('; ');
     const raw = await askLLM(
         SYSTEM_PROMPT,

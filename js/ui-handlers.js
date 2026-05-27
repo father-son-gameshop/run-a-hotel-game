@@ -106,15 +106,11 @@ if (btnBuild) {
 
 const btnBuildRestaurant = document.getElementById('btn-build-restaurant');
 if (btnBuildRestaurant) {
-    btnBuildRestaurant.addEventListener('click', () => {
-        placeFacilityBuild('restaurant', CONSTANTS.buildRestaurantCost, 'Restaurant');
-    });
+    btnBuildRestaurant.addEventListener('click', () => window.buildRestaurant());
 }
 const btnBuildParking = document.getElementById('btn-build-parking');
 if (btnBuildParking) {
-    btnBuildParking.addEventListener('click', () => {
-        placeFacilityBuild('parking', CONSTANTS.buildParkingCost, 'Parking deck');
-    });
+    btnBuildParking.addEventListener('click', () => window.buildParking());
 }
 
 // Upgrade Suite Event

@@ -102,8 +102,10 @@ function simulationStep() {
         }
     }
 
-    // Handle idle reception desk checks
-    triggerGuestBooking();
+    // Handle idle reception desk checks — allow multiple bookings per tick so large hotels fill at pace
+    const { built: builtRooms } = getRoomCapacity();
+    const bookingAttempts = Math.max(1, Math.ceil(builtRooms / 10));
+    for (let _b = 0; _b < bookingAttempts; _b++) triggerGuestBooking();
 
     // Spawn facility visitors (diners at restaurants, drivers at parking)
     triggerFacilityVisitors();
