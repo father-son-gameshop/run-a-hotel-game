@@ -189,21 +189,24 @@ const CanvasRenderer = {
             }
         }
 
-        // 3. Draw Active Elevator Cabins sliding smoothly
+        // 3. Garden decorations (sign, trees, lamp posts) — outside hotel footprint
+        this.drawGardenDecorations();
+
+        // 4. Draw Active Elevator Cabins sliding smoothly
         this.drawElevatorCabins();
 
-        // 4. Render Walkers (owner walker included — type='owner' handled in drawWalkers)
+        // 5. Render Walkers (owner walker included — type='owner' handled in drawWalkers)
         this.drawWalkers();
 
-        // 4b. Hotel proprietor (lobby) — static fallback; skip if owner walker is present
+        // 5b. Hotel proprietor (lobby) — static fallback; skip if owner walker is present
         if (!state.walkers.find(w => w.id === 'owner')) {
             this.drawHotelOwner();
         }
 
-        // 4c. Owner destination marker (pulsing ring at target cell when moving)
+        // 5c. Owner destination marker (pulsing ring at target cell when moving)
         this.drawOwnerDestinationMarker();
 
-        // 5. Render Particle Sparks
+        // 6. Render Particle Sparks
         this.drawParticles();
 
         this.ctx.restore();

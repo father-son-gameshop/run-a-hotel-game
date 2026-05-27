@@ -5,11 +5,38 @@
 const _rendererBlocks = {
 
     drawGround() {
-        for (let r = -1; r <= GRID_ROWS + 1; r++) {
-            for (let c = -1; c <= GRID_COLS + 1; c++) {
+        // Extended property — covers hotel, restaurant patio, parking lot, front plaza, road, and garden
+        const C_MIN = -6, C_MAX = GRID_COLS + 6;
+        const R_MIN = -3, R_MAX = GRID_ROWS + 5;
+
+        for (let r = R_MIN; r <= R_MAX; r++) {
+            for (let c = C_MIN; c <= C_MAX; c++) {
                 const screen = isoToScreen(c, r, 0, this.canvas.width, this.canvas.height);
                 const tw = TILE_WIDTH * state.zoom;
                 const th = TILE_HEIGHT * state.zoom;
+
+                // Terrain zone classification
+                const isHotelBase  = c >= 0 && c < GRID_COLS  && r >= 0 && r < GRID_ROWS;
+                const isRestPatio  = c >= -5 && c <= -1        && r >= -1 && r <= GRID_ROWS;
+                const isParkLot    = c >= GRID_COLS && c <= GRID_COLS + 3 && r >= -1 && r <= GRID_ROWS;
+                const isFrontPlaza = r >= GRID_ROWS && r <= GRID_ROWS + 1 && c >= -1 && c <= GRID_COLS;
+                const isRoad       = r >= GRID_ROWS + 2 && r <= GRID_ROWS + 3;
+
+                let fillA, fillB, strokeCol;
+                if (isHotelBase) {
+                    fillA = '#0f172a'; fillB = '#1e293b'; strokeCol = '#334155';
+                } else if (isRestPatio) {
+                    fillA = '#1c2535'; fillB = '#243248'; strokeCol = '#2d3d58';
+                } else if (isParkLot) {
+                    fillA = '#1a2433'; fillB = '#21303f'; strokeCol = '#2b3a4e';
+                } else if (isFrontPlaza) {
+                    fillA = '#3a3330'; fillB = '#47403c'; strokeCol = '#57504a';
+                } else if (isRoad) {
+                    fillA = '#374151'; fillB = '#4b5563'; strokeCol = '#6b7280';
+                } else {
+                    // Garden / grass
+                    fillA = '#14532d'; fillB = '#166534'; strokeCol = '#15803d';
+                }
 
                 this.ctx.beginPath();
                 this.ctx.moveTo(screen.x, screen.y);
@@ -17,10 +44,9 @@ const _rendererBlocks = {
                 this.ctx.lineTo(screen.x, screen.y + th * 2);
                 this.ctx.lineTo(screen.x - tw, screen.y + th);
                 this.ctx.closePath();
-
-                this.ctx.fillStyle = (r + c) % 2 === 0 ? '#0f172a' : '#1e293b';
+                this.ctx.fillStyle = (r + c) % 2 === 0 ? fillA : fillB;
                 this.ctx.fill();
-                this.ctx.strokeStyle = '#334155';
+                this.ctx.strokeStyle = strokeCol;
                 this.ctx.lineWidth = 0.5;
                 this.ctx.stroke();
             }
@@ -637,224 +663,207 @@ const _rendererBlocks = {
     },
 
     /**
-     * Render the ground-level restaurant structure to the LEFT of the hotel building.
-     * Centered around isometric position (col=-2, row=0.5, floor=0).
-     * Size: TILE_WIDTH*2 wide, FLOOR_HEIGHT*1.4 tall.
+     * Render the ground-level restaurant to the LEFT of the hotel.
+     * Centered at iso position (col=-2, row=0.5, floor=0).
      */
     drawGroundRestaurant() {
-        const gf = state.groundFacilities && state.groundFacilities.restaurant;
+        const gf = state.groundFacilities?.restaurant;
         if (!gf) return;
 
-        // Use a virtual center tile at col=-2, row=0.5, floor=0
         const screen = isoToScreen(-2, 0.5, 0, this.canvas.width, this.canvas.height);
         const cx = screen.x;
         const cy = screen.y;
+        const z  = state.zoom;
 
-        const tw = TILE_WIDTH * 2 * state.zoom;   // 2× tile width
-        const th = TILE_HEIGHT * 2 * state.zoom;   // standard iso tile height row
-        const d  = FLOOR_HEIGHT * 1.4 * state.zoom; // building height
+        const tw = TILE_WIDTH  * 2 * z;   // 2-tile half-width
+        const th = TILE_HEIGHT * 2 * z;   // 2-tile diamond height
+        const d  = FLOOR_HEIGHT * z;      // same height as one hotel floor
 
-        // Top face
+        const isBuilding = gf.status === 'building';
+
+        // ── Exterior shell ────────────────────────────────────────────────────
+
+        // Top face — cream roof or raw concrete when building
         this.ctx.beginPath();
         this.ctx.moveTo(cx,      cy - d);
         this.ctx.lineTo(cx + tw, cy - d + th / 2);
         this.ctx.lineTo(cx,      cy - d + th);
         this.ctx.lineTo(cx - tw, cy - d + th / 2);
         this.ctx.closePath();
-        this.ctx.fillStyle = '#fb923c';
+        this.ctx.fillStyle = isBuilding ? '#78350f' : '#fde8c8';
         this.ctx.fill();
         this.ctx.strokeStyle = '#9a3412';
         this.ctx.lineWidth = 1.5;
         this.ctx.stroke();
 
-        // Left face
+        // Left face — ivory wall
         this.ctx.beginPath();
         this.ctx.moveTo(cx - tw, cy - d + th / 2);
         this.ctx.lineTo(cx,      cy - d + th);
         this.ctx.lineTo(cx,      cy + th);
         this.ctx.lineTo(cx - tw, cy + th / 2);
         this.ctx.closePath();
-        this.ctx.fillStyle = '#ea580c';
+        this.ctx.fillStyle = isBuilding ? '#92400e' : '#fff7ed';
         this.ctx.fill();
-        this.ctx.strokeStyle = '#9a3412';
+        this.ctx.strokeStyle = '#c2410c';
         this.ctx.lineWidth = 1.5;
         this.ctx.stroke();
 
-        // Right face
+        // Right face — slightly darker ivory
         this.ctx.beginPath();
         this.ctx.moveTo(cx,      cy - d + th);
         this.ctx.lineTo(cx + tw, cy - d + th / 2);
         this.ctx.lineTo(cx + tw, cy + th / 2);
         this.ctx.lineTo(cx,      cy + th);
         this.ctx.closePath();
-        this.ctx.fillStyle = '#9a3412';
+        this.ctx.fillStyle = isBuilding ? '#78350f' : '#ffedd5';
         this.ctx.fill();
-        this.ctx.strokeStyle = '#7c2d12';
+        this.ctx.strokeStyle = '#9a3412';
         this.ctx.lineWidth = 1.5;
         this.ctx.stroke();
 
-        // Signage: draw label above structure
-        const signY = cy - d - 10 * state.zoom;
-        this.ctx.font = `bold ${Math.max(9, 10 * state.zoom)}px Inter`;
-        this.ctx.textAlign = 'center';
-        this.ctx.fillStyle = '#fed7aa';
-        this.ctx.fillText('🍽 RESTAURANT', cx, signY);
+        // ── Awning stripe on left face (visible only when ready) ─────────────
+        if (!isBuilding) {
+            // Awning sits at ~35%–55% down the left face height
+            const aw1 = { x: cx - tw, y: cy - d + th / 2 + (th / 2 + d) * 0.30 };
+            const aw2 = { x: cx,      y: cy - d + th      + d            * 0.30 };
+            const aw3 = { x: cx,      y: cy - d + th      + d            * 0.52 };
+            const aw4 = { x: cx - tw, y: cy - d + th / 2 + (th / 2 + d) * 0.52 };
+            this.ctx.beginPath();
+            this.ctx.moveTo(aw1.x, aw1.y);
+            this.ctx.lineTo(aw2.x, aw2.y);
+            this.ctx.lineTo(aw3.x, aw3.y);
+            this.ctx.lineTo(aw4.x, aw4.y);
+            this.ctx.closePath();
+            this.ctx.fillStyle = '#ea580c';
+            this.ctx.fill();
 
-        if (gf.status === 'building') {
-            // Yellow construction progress bar on top face
-            const barW = tw * 0.8;
-            const barH = 5 * state.zoom;
+            // Window pane on left face (above awning)
+            const wp1 = { x: cx - tw * 0.45, y: cy - d + th / 2 + (th / 2 + d) * 0.08 };
+            const wp2 = { x: cx - tw * 0.15, y: cy - d + th / 2 + (th / 2 + d) * 0.00 };
+            const wp3 = { x: cx - tw * 0.15, y: cy - d + th / 2 + (th / 2 + d) * 0.22 };
+            const wp4 = { x: cx - tw * 0.45, y: cy - d + th / 2 + (th / 2 + d) * 0.30 };
+            this.ctx.beginPath();
+            this.ctx.moveTo(wp1.x, wp1.y);
+            this.ctx.lineTo(wp2.x, wp2.y);
+            this.ctx.lineTo(wp3.x, wp3.y);
+            this.ctx.lineTo(wp4.x, wp4.y);
+            this.ctx.closePath();
+            this.ctx.fillStyle = state.walkers.some(w => w.state === 'seated') ? '#fef9c3' : '#dbeafe';
+            this.ctx.fill();
+            this.ctx.strokeStyle = '#9a3412';
+            this.ctx.lineWidth = 0.8;
+            this.ctx.stroke();
+        }
+
+        // ── Signage ───────────────────────────────────────────────────────────
+        const signBoardY = cy - d - 10 * z;
+
+        if (isBuilding) {
+            // Progress bar only — no sign text while under construction
+            const barW = tw * 0.75;
+            const barH = 6 * z;
             const barX = cx - barW / 2;
-            const barY = cy - d - 4 * state.zoom;
+            const barY = cy - d - 8 * z;
             this.ctx.fillStyle = '#1e293b';
             this.ctx.fillRect(barX, barY, barW, barH);
-            this.ctx.fillStyle = '#fbbf24';
+            this.ctx.fillStyle = '#f97316';
             this.ctx.fillRect(barX, barY, barW * (gf.buildProgress / 100), barH);
-            this.ctx.font = `bold ${Math.max(7, 8 * state.zoom)}px Inter`;
-            this.ctx.fillStyle = '#e2e8f0';
-            this.ctx.fillText(`🔨 ${Math.floor(gf.buildProgress)}%`, cx, barY - 3 * state.zoom);
-        } else if (gf.status === 'ready') {
-            // Floating OPEN tag
-            const bounceOffset = Math.sin(Date.now() / 250) * 3 * state.zoom;
-            this.ctx.font = `bold ${Math.max(9, 11 * state.zoom)}px Inter`;
+            this.ctx.font = `bold ${Math.max(8, 9 * z)}px Inter`;
+            this.ctx.fillStyle = '#fed7aa';
+            this.ctx.textAlign = 'center';
+            this.ctx.fillText(`Restaurant ${Math.floor(gf.buildProgress)}%`, cx, barY - 5 * z);
+        } else {
+            // Sign board
+            const sw = 72 * z, sh = 18 * z;
+            this.ctx.fillStyle = '#431407';
+            this.ctx.strokeStyle = '#ea580c';
+            this.ctx.lineWidth = 1.5 * z;
+            this.ctx.beginPath();
+            if (typeof this.ctx.roundRect === 'function') {
+                this.ctx.roundRect(cx - sw / 2, signBoardY - sh, sw, sh, 3 * z);
+            } else {
+                this.ctx.rect(cx - sw / 2, signBoardY - sh, sw, sh);
+            }
+            this.ctx.fill();
+            this.ctx.stroke();
             this.ctx.fillStyle = '#fb923c';
-            this.ctx.fillText('🍽 OPEN', cx, signY - 14 * state.zoom + bounceOffset);
+            this.ctx.font = `bold ${Math.max(8, 8 * z)}px Inter`;
+            this.ctx.textAlign = 'center';
+            this.ctx.fillText('RESTAURANT', cx, signBoardY - sh * 0.28);
 
-            // ── Interior details on the top face ──────────────────────────────
-            // Helper: interpolate a point on the top face diamond.
-            // u=0 → left corner, u=1 → right corner (left→right axis)
-            // v=0 → top corner, v=1 → bottom corner (top→bottom axis)
+            // Animated OPEN tag above sign board
+            const bounce = Math.sin(Date.now() / 280) * 2 * z;
+            this.ctx.fillStyle = '#10b981';
+            this.ctx.font = `bold ${Math.max(7, 7 * z)}px Inter`;
+            this.ctx.fillText('OPEN', cx, signBoardY - sh - 5 * z + bounce);
+        }
+
+        // ── Interior details on the top face (when ready) ─────────────────────
+        if (!isBuilding) {
             const topCenter = { x: cx,      y: cy - d };
             const topRight  = { x: cx + tw, y: cy - d + th / 2 };
             const topBottom = { x: cx,      y: cy - d + th };
             const topLeft   = { x: cx - tw, y: cy - d + th / 2 };
 
-            function lerpPt(a, b, t) {
-                return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-            }
-            function topFacePt(u, v) {
-                // u goes left→right, v goes top→bottom across the diamond
-                return lerpPt(lerpPt(topLeft, topCenter, u), lerpPt(topBottom, topRight, u), v);
-            }
+            function lerpPt(a, b, t) { return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }; }
+            function topFacePt(u, v) { return lerpPt(lerpPt(topLeft, topCenter, u), lerpPt(topBottom, topRight, u), v); }
 
             const ctx = this.ctx;
-            const z = state.zoom;
 
-            // ── Kitchen area (back third of top face, u ≈ 0.55–0.95) ──────────
-
-            // Long steel counter along the back edge
-            const kc1 = topFacePt(0.56, 0.06);
-            const kc2 = topFacePt(0.94, 0.06);
-            const kc3 = topFacePt(0.94, 0.32);
-            const kc4 = topFacePt(0.56, 0.32);
+            // Kitchen counter (steel)
+            const kc = [topFacePt(0.56, 0.06), topFacePt(0.94, 0.06), topFacePt(0.94, 0.32), topFacePt(0.56, 0.32)];
             ctx.beginPath();
-            ctx.moveTo(kc1.x, kc1.y);
-            ctx.lineTo(kc2.x, kc2.y);
-            ctx.lineTo(kc3.x, kc3.y);
-            ctx.lineTo(kc4.x, kc4.y);
+            kc.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
             ctx.closePath();
-            ctx.fillStyle = '#94a3b8';
-            ctx.fill();
-            ctx.strokeStyle = '#64748b';
-            ctx.lineWidth = 1;
-            ctx.stroke();
+            ctx.fillStyle = '#94a3b8'; ctx.fill();
+            ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1; ctx.stroke();
 
-            // Stove — small dark box on the counter
-            const ks1 = topFacePt(0.62, 0.08);
-            const ks2 = topFacePt(0.76, 0.08);
-            const ks3 = topFacePt(0.76, 0.28);
-            const ks4 = topFacePt(0.62, 0.28);
+            // Stove
+            const ks = [topFacePt(0.62, 0.08), topFacePt(0.76, 0.08), topFacePt(0.76, 0.28), topFacePt(0.62, 0.28)];
             ctx.beginPath();
-            ctx.moveTo(ks1.x, ks1.y);
-            ctx.lineTo(ks2.x, ks2.y);
-            ctx.lineTo(ks3.x, ks3.y);
-            ctx.lineTo(ks4.x, ks4.y);
+            ks.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
             ctx.closePath();
-            ctx.fillStyle = '#1e293b';
-            ctx.fill();
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 0.5;
-            ctx.stroke();
+            ctx.fillStyle = '#1e293b'; ctx.fill();
 
-            // Burner glow dots on the stove
-            const b1 = topFacePt(0.66, 0.13);
-            const b2 = topFacePt(0.72, 0.22);
-            [b1, b2].forEach(bp => {
-                ctx.beginPath();
-                ctx.arc(bp.x, bp.y, 2 * z, 0, Math.PI * 2);
-                ctx.fillStyle = '#f97316';
-                ctx.fill();
+            // Burner dots + steam
+            [topFacePt(0.66, 0.13), topFacePt(0.72, 0.22)].forEach(bp => {
+                ctx.beginPath(); ctx.arc(bp.x, bp.y, 2 * z, 0, Math.PI * 2);
+                ctx.fillStyle = '#f97316'; ctx.fill();
             });
-
-            // Steam wisps above the stove
-            const steamBase = topFacePt(0.69, 0.1);
-            ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-            ctx.lineWidth = 1.2 * z;
-            for (let si = 0; si < 3; si++) {
-                const ox = (si - 1) * 4 * z;
+            const sb = topFacePt(0.69, 0.1);
+            ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1 * z;
+            for (let si = 0; si < 2; si++) {
+                const ox = (si - 0.5) * 4 * z;
                 ctx.beginPath();
-                ctx.moveTo(steamBase.x + ox, steamBase.y);
-                ctx.quadraticCurveTo(
-                    steamBase.x + ox + 3 * z, steamBase.y - 5 * z,
-                    steamBase.x + ox,          steamBase.y - 10 * z
-                );
+                ctx.moveTo(sb.x + ox, sb.y);
+                ctx.quadraticCurveTo(sb.x + ox + 2 * z, sb.y - 4 * z, sb.x + ox, sb.y - 8 * z);
                 ctx.stroke();
             }
 
-            // ── Table area (front two-thirds, u ≈ 0.05–0.50) ─────────────────
-
-            const tables = [
-                { u: 0.22, v: 0.28 },
-                { u: 0.22, v: 0.72 }
-            ];
-
-            tables.forEach(tbl => {
+            // Dining tables + chairs
+            [{ u: 0.22, v: 0.28 }, { u: 0.22, v: 0.72 }].forEach(tbl => {
                 const tp = topFacePt(tbl.u, tbl.v);
-                // Table disc (isometric ellipse approximation)
-                ctx.beginPath();
-                ctx.ellipse(tp.x, tp.y, 7 * z, 4 * z, 0, 0, Math.PI * 2);
-                ctx.fillStyle = '#92400e';
-                ctx.fill();
-                ctx.strokeStyle = '#78350f';
-                ctx.lineWidth = 0.8;
-                ctx.stroke();
-
-                // Two chairs — small rounded rectangles beside the table
-                const chairOffsets = [
-                    { du: -0.07, dv: 0 },
-                    { du:  0.07, dv: 0 }
-                ];
-                chairOffsets.forEach(co => {
+                ctx.beginPath(); ctx.ellipse(tp.x, tp.y, 7 * z, 4 * z, 0, 0, Math.PI * 2);
+                ctx.fillStyle = '#92400e'; ctx.fill();
+                ctx.strokeStyle = '#78350f'; ctx.lineWidth = 0.8; ctx.stroke();
+                [{ du: -0.07, dv: 0 }, { du: 0.07, dv: 0 }].forEach(co => {
                     const cp = topFacePt(tbl.u + co.du, tbl.v + co.dv);
-                    ctx.beginPath();
-                    ctx.ellipse(cp.x, cp.y, 4 * z, 2.5 * z, 0, 0, Math.PI * 2);
-                    ctx.fillStyle = '#78350f';
-                    ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(cp.x, cp.y, 4 * z, 2.5 * z, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = '#78350f'; ctx.fill();
                 });
             });
 
-            // ── Front entrance door (front-left edge) ─────────────────────────
-            const door1 = topFacePt(0.02, 0.44);
-            const door2 = topFacePt(0.12, 0.44);
-            const door3 = topFacePt(0.12, 0.56);
-            const door4 = topFacePt(0.02, 0.56);
+            // Entrance door on front-left edge
+            const door = [topFacePt(0.02, 0.44), topFacePt(0.12, 0.44), topFacePt(0.12, 0.56), topFacePt(0.02, 0.56)];
             ctx.beginPath();
-            ctx.moveTo(door1.x, door1.y);
-            ctx.lineTo(door2.x, door2.y);
-            ctx.lineTo(door3.x, door3.y);
-            ctx.lineTo(door4.x, door4.y);
+            door.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
             ctx.closePath();
-            ctx.fillStyle = '#c2410c';
-            ctx.fill();
-            ctx.strokeStyle = '#7c2d12';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            // Handle dot
-            const handlePt = topFacePt(0.095, 0.505);
-            ctx.beginPath();
-            ctx.arc(handlePt.x, handlePt.y, 1.5 * z, 0, Math.PI * 2);
-            ctx.fillStyle = '#fcd34d';
-            ctx.fill();
+            ctx.fillStyle = '#c2410c'; ctx.fill();
+            ctx.strokeStyle = '#7c2d12'; ctx.lineWidth = 1; ctx.stroke();
+            const handle = topFacePt(0.095, 0.505);
+            ctx.beginPath(); ctx.arc(handle.x, handle.y, 1.5 * z, 0, Math.PI * 2);
+            ctx.fillStyle = '#fcd34d'; ctx.fill();
         }
     },
 
@@ -1002,6 +1011,142 @@ const _rendererBlocks = {
             this.ctx.fillStyle = '#94a3b8';
             this.ctx.fillText('🅿 OPEN', cx, signY - 14 * state.zoom + bounceOffset);
         }
+    },
+
+    /**
+     * Garden decorations drawn after the hotel block loop (correct depth order for front items).
+     * Includes hotel sign, trees in the grass zones, and lamp posts along the front plaza.
+     */
+    drawGardenDecorations() {
+        // ── Hotel entrance sign ───────────────────────────────────────────────
+        this._drawHotelSign();
+
+        // ── Trees in grass areas ──────────────────────────────────────────────
+        const treePositions = [
+            // Left garden (restaurant side)
+            { c: -5.0, r: -1.5 }, { c: -5.0, r:  0.5 }, { c: -5.0, r:  2.0 },
+            { c: -5.5, r:  3.0 },
+            // Right garden (parking side)
+            { c: GRID_COLS + 4.0, r: -1.0 }, { c: GRID_COLS + 4.5, r:  0.5 },
+            { c: GRID_COLS + 3.5, r:  2.0 },
+            // Back garden
+            { c:  0.5, r: -2.5 }, { c:  2.0, r: -2.5 }, { c:  1.5, r: -2.0 },
+        ];
+        treePositions.forEach(({ c, r }) => {
+            const s = isoToScreen(c, r, 0, this.canvas.width, this.canvas.height);
+            this._drawTree(s.x, s.y);
+        });
+
+        // ── Lamp posts along front plaza ──────────────────────────────────────
+        const lampPositions = [
+            { c: -0.5, r: GRID_ROWS + 0.5 },
+            { c: GRID_COLS - 0.5, r: GRID_ROWS + 0.5 },
+            { c: GRID_COLS / 2 - 0.5, r: GRID_ROWS + 1.5 },
+        ];
+        lampPositions.forEach(({ c, r }) => {
+            const s = isoToScreen(c, r, 0, this.canvas.width, this.canvas.height);
+            this._drawLampPost(s.x, s.y);
+        });
+    },
+
+    _drawHotelSign() {
+        // Position the sign in the front plaza center, r = GRID_ROWS + 1
+        const signC = (GRID_COLS - 1) / 2;
+        const screen = isoToScreen(signC, GRID_ROWS + 1.2, 0, this.canvas.width, this.canvas.height);
+        const cx = screen.x;
+        const cy = screen.y + TILE_HEIGHT * state.zoom; // land at tile center
+        const z  = state.zoom;
+
+        // Post
+        const postH = 38 * z;
+        this.ctx.strokeStyle = '#4b5563';
+        this.ctx.lineWidth = 3 * z;
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx, cy);
+        this.ctx.lineTo(cx, cy - postH);
+        this.ctx.stroke();
+
+        // Sign board
+        const sw = 62 * z, sh = 24 * z;
+        const bx = cx - sw / 2, by = cy - postH - sh;
+        this.ctx.fillStyle = '#1e3a8a';
+        this.ctx.strokeStyle = '#fbbf24';
+        this.ctx.lineWidth = 1.5 * z;
+        this.ctx.beginPath();
+        if (typeof this.ctx.roundRect === 'function') {
+            this.ctx.roundRect(bx, by, sw, sh, 4 * z);
+        } else {
+            this.ctx.rect(bx, by, sw, sh);
+        }
+        this.ctx.fill();
+        this.ctx.stroke();
+
+        // Stars decoration
+        this.ctx.fillStyle = '#fbbf24';
+        this.ctx.font = `bold ${Math.max(7, 7 * z)}px Inter`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText('★ ★ ★', cx, by + sh * 0.38);
+
+        // Hotel name
+        this.ctx.fillStyle = '#f8fafc';
+        this.ctx.font = `bold ${Math.max(6, 6 * z)}px Inter`;
+        this.ctx.fillText('GRAND HOTEL', cx, by + sh * 0.80);
+
+        // Post base plate
+        this.ctx.fillStyle = '#374151';
+        this.ctx.fillRect(cx - 5 * z, cy - 2 * z, 10 * z, 4 * z);
+    },
+
+    _drawTree(cx, cy) {
+        const z = state.zoom;
+        // Trunk
+        this.ctx.fillStyle = '#713f12';
+        this.ctx.fillRect(cx - 2 * z, cy - 6 * z, 4 * z, 8 * z);
+        // Canopy — three stacked circles, bottom to top
+        const canopies = [
+            { r: 11 * z, dy: -14 * z, color: '#166534' },
+            { r:  8 * z, dy: -22 * z, color: '#15803d' },
+            { r:  5 * z, dy: -28 * z, color: '#16a34a' },
+        ];
+        canopies.forEach(c => {
+            this.ctx.beginPath();
+            this.ctx.arc(cx, cy + c.dy, c.r, 0, Math.PI * 2);
+            this.ctx.fillStyle = c.color;
+            this.ctx.fill();
+        });
+    },
+
+    _drawLampPost(cx, cy) {
+        const z = state.zoom;
+        const postH = 26 * z;
+        // Post
+        this.ctx.strokeStyle = '#64748b';
+        this.ctx.lineWidth = 2 * z;
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx, cy);
+        this.ctx.lineTo(cx, cy - postH);
+        this.ctx.stroke();
+        // Arm
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx, cy - postH);
+        this.ctx.lineTo(cx + 5 * z, cy - postH - 4 * z);
+        this.ctx.stroke();
+        // Lamp globe
+        this.ctx.beginPath();
+        this.ctx.arc(cx + 5 * z, cy - postH - 4 * z, 3 * z, 0, Math.PI * 2);
+        this.ctx.fillStyle = '#fef08a';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#ca8a04';
+        this.ctx.lineWidth = 0.8;
+        this.ctx.stroke();
+        // Glow
+        this.ctx.beginPath();
+        this.ctx.arc(cx + 5 * z, cy - postH - 4 * z, 6 * z, 0, Math.PI * 2);
+        this.ctx.fillStyle = 'rgba(254,240,138,0.18)';
+        this.ctx.fill();
+        // Base plate
+        this.ctx.fillStyle = '#475569';
+        this.ctx.fillRect(cx - 3 * z, cy - 2 * z, 6 * z, 3 * z);
     },
 
     drawRoomStatusIcons(screen, cell) {
