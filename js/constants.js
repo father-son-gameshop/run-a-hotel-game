@@ -258,6 +258,10 @@ function showToast(title, message, type = 'info') {
         </div>
     `;
 
+    // Keep at most 5 toasts — evict the oldest if over the limit
+    while (container.children.length >= 5) {
+        container.removeChild(container.firstChild);
+    }
     container.appendChild(toast);
     setTimeout(() => {
         toast.classList.remove('translate-x-12', 'opacity-0');
