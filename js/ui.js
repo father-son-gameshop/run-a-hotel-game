@@ -68,6 +68,40 @@ function simulationStep() {
         }
     }
 
+    // Passive construction progress for ground-level standalone facilities
+    if (state.groundFacilities) {
+        ['restaurant', 'parking'].forEach(kind => {
+            const gf = state.groundFacilities[kind];
+            if (gf && gf.status === 'building') {
+                gf.buildProgress = Math.min(100, gf.buildProgress + 0.5 * state.gameSpeed);
+                if (gf.buildProgress >= 100) {
+                    gf.buildProgress = 100;
+                    gf.status = 'ready';
+                    AudioEngine.playUpgrade();
+                    populateUpgradeSelect();
+                    if (kind === 'restaurant') {
+                        showToast('Construction Complete!', 'Ground-floor restaurant is open!', 'success');
+                    } else {
+                        showToast('Construction Complete!', 'Parking lot is ready!', 'success');
+                    }
+                }
+            }
+        });
+    }
+
+    // Orphan-guard: clear guestId for rooms whose walker is gone
+    for (let f = 1; f < state.hotel.length; f++) {
+        for (let r = 0; r < GRID_ROWS; r++) {
+            for (let c = 0; c < GRID_COLS; c++) {
+                const cell = state.hotel[f][r][c];
+                if (cell.guestId && !state.walkers.find(w => w.id === cell.guestId)) {
+                    cell.guestId = null;
+                    if (cell.status !== 'dirty') cell.status = 'ready';
+                }
+            }
+        }
+    }
+
     // Handle idle reception desk checks
     triggerGuestBooking();
 
@@ -87,6 +121,33 @@ function simulationStep() {
         const restaurantMultiplier  = restaurantStaffFactor * (1 + chefCount * 0.25);
         const parkingMultiplier     = parkingStaffFactor    * (1 + valetCount * 0.25);
 
+        // Ground-level standalone facilities (new system)
+        if (state.groundFacilities) {
+            const gfRest = state.groundFacilities.restaurant;
+            if (gfRest && gfRest.status === 'ready') {
+                const income = CONSTANTS.restaurantIncome * restaurantMultiplier * state.gameSpeed;
+                state.facilityIncomeAccum.restaurant += income;
+                if (!state.facilityEarningToasted.has(gfRest.id)) {
+                    state.facilityEarningToasted.add(gfRest.id);
+                    const rate = chefCount > 0 ? CONSTANTS.restaurantIncome.toFixed(2) : (CONSTANTS.restaurantIncome * unstaffed).toFixed(2);
+                    const tip = chefCount > 0 ? '' : ' Hire a Chef to unlock full rate.';
+                    showToast('Restaurant Open!', `Ground-floor restaurant earning $${rate}/s.${tip}`, 'success');
+                }
+            }
+            const gfPark = state.groundFacilities.parking;
+            if (gfPark && gfPark.status === 'ready') {
+                const income = CONSTANTS.parkingIncome * parkingMultiplier * state.gameSpeed;
+                state.facilityIncomeAccum.parking += income;
+                if (!state.facilityEarningToasted.has(gfPark.id)) {
+                    state.facilityEarningToasted.add(gfPark.id);
+                    const rate = valetCount > 0 ? CONSTANTS.parkingIncome.toFixed(2) : (CONSTANTS.parkingIncome * unstaffed).toFixed(2);
+                    const tip = valetCount > 0 ? '' : ' Hire a Valet to unlock full rate.';
+                    showToast('Parking Ready!', `Ground-floor parking lot earning $${rate}/s.${tip}`, 'success');
+                }
+            }
+        }
+
+        // Legacy in-grid facilities (kept for backwards compatibility with old saves)
         for (let f = 1; f < state.hotel.length; f++) {
             for (let r = 0; r < GRID_ROWS; r++) {
                 for (let c = 0; c < GRID_COLS; c++) {
@@ -154,6 +215,18 @@ function simulationStep() {
         const vc = Math.min(3, state.staff.valet || 0);
         const rf = cc > 0 ? 1.0 : CONSTANTS.facilityUnstaffedFactor;
         const pf = vc > 0 ? 1.0 : CONSTANTS.facilityUnstaffedFactor;
+
+        // Ground-level standalone facilities
+        if (state.groundFacilities) {
+            if (state.groundFacilities.restaurant?.status === 'ready') {
+                facilityPerSec += CONSTANTS.restaurantIncome * rf * (1 + cc * 0.25);
+            }
+            if (state.groundFacilities.parking?.status === 'ready') {
+                facilityPerSec += CONSTANTS.parkingIncome * pf * (1 + vc * 0.25);
+            }
+        }
+
+        // Legacy in-grid facilities
         for (let f = 1; f < state.hotel.length; f++) {
             for (let r = 0; r < GRID_ROWS; r++) {
                 for (let c = 0; c < GRID_COLS; c++) {
@@ -334,7 +407,8 @@ function updateUI() {
     if (btnBuild) btnBuild.disabled = !canBuild;
 
     const br = CONSTANTS.buildRestaurantCost;
-    const canRestaurant = hasStructuralBuildSlot() &&
+    const restaurantAlreadyBuilt = state.groundFacilities && state.groundFacilities.restaurant !== null;
+    const canRestaurant = !restaurantAlreadyBuilt &&
         state.cash >= br.cash &&
         state.materials.concrete >= br.concrete &&
         state.materials.wood >= br.wood &&
@@ -343,7 +417,8 @@ function updateUI() {
     if (btnRest) btnRest.disabled = !canRestaurant;
 
     const bp = CONSTANTS.buildParkingCost;
-    const canParking = hasStructuralBuildSlot() &&
+    const parkingAlreadyBuilt = state.groundFacilities && state.groundFacilities.parking !== null;
+    const canParking = !parkingAlreadyBuilt &&
         state.cash >= bp.cash &&
         state.materials.concrete >= bp.concrete &&
         state.materials.steel >= bp.steel;
@@ -487,6 +562,58 @@ window.upgradeHousekeepingTraining = function () {
     window.upgradeStaffTraining('housekeeper');
 };
 
+/** Build the ground-floor restaurant (standalone structure — not placed in hotel grid). */
+window.buildRestaurant = function() {
+    if (state.groundFacilities && state.groundFacilities.restaurant !== null) {
+        showToast('Already Built', 'A ground-floor restaurant already exists.', 'warning');
+        return;
+    }
+    const cost = CONSTANTS.buildRestaurantCost;
+    if (state.cash < cost.cash ||
+        state.materials.concrete < cost.concrete ||
+        state.materials.wood < cost.wood ||
+        state.materials.steel < cost.steel) {
+        showToast('Insufficient Resources', 'Not enough cash or materials to build the restaurant.', 'warning');
+        return;
+    }
+    state.cash -= cost.cash;
+    state.materials.concrete -= cost.concrete;
+    state.materials.wood -= cost.wood;
+    state.materials.steel -= cost.steel;
+
+    if (!state.groundFacilities) state.groundFacilities = { restaurant: null, parking: null };
+    state.groundFacilities.restaurant = { status: 'building', buildProgress: 0, id: 'gf_restaurant' };
+
+    AudioEngine.playBuild();
+    showToast('Construction Approved!', 'Ground-floor restaurant is under construction next to the hotel.', 'success');
+    updateUI();
+};
+
+/** Build the ground-floor parking lot (standalone structure — not placed in hotel grid). */
+window.buildParking = function() {
+    if (state.groundFacilities && state.groundFacilities.parking !== null) {
+        showToast('Already Built', 'A ground-floor parking lot already exists.', 'warning');
+        return;
+    }
+    const cost = CONSTANTS.buildParkingCost;
+    if (state.cash < cost.cash ||
+        state.materials.concrete < cost.concrete ||
+        state.materials.steel < cost.steel) {
+        showToast('Insufficient Resources', 'Not enough cash or materials to build the parking lot.', 'warning');
+        return;
+    }
+    state.cash -= cost.cash;
+    state.materials.concrete -= cost.concrete;
+    state.materials.steel -= cost.steel;
+
+    if (!state.groundFacilities) state.groundFacilities = { restaurant: null, parking: null };
+    state.groundFacilities.parking = { status: 'building', buildProgress: 0, id: 'gf_parking' };
+
+    AudioEngine.playBuild();
+    showToast('Construction Approved!', 'Ground-floor parking lot is under construction next to the hotel.', 'success');
+    updateUI();
+};
+
 function resolveNextGuestFloorBuildTarget() {
     let target = null;
     for (let f = 1; f < state.hotel.length; f++) {
@@ -505,6 +632,7 @@ function resolveNextGuestFloorBuildTarget() {
         const guestFloors = state.hotel.length - 1;
         if (guestFloors >= state.maxFloors) return null;
         addFloor();
+        state.panY += FLOOR_HEIGHT * (state.zoom || 1); // keep top floors in view as building grows
         target = { f: state.hotel.length - 1, r: 0, c: 0 };
         showToast(`Floor ${target.f} Unlocked!`, `New guest floor added — ${state.maxFloors - guestFloors - 1} floor expansion(s) remaining.`, 'success');
     }

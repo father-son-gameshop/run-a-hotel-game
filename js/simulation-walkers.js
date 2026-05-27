@@ -258,6 +258,68 @@ function updateWalkers(dt) {
             if (w.moodTimer <= 0) w.moodText = '';
         }
 
+        // ── Diner walker state machine ────────────────────────────────────────
+        if (w.type === 'diner') {
+            if (w.state === 'entering_restaurant') {
+                // Move walker from lobby (c=0) toward the restaurant (c=-2)
+                // Use continuous worldC / worldR coordinates
+                const worldC = w.c + w.v;
+                const worldR = w.r + w.u;
+                const goalC  = w.targetC + w.targetV;
+                const goalR  = w.targetR + w.targetU;
+                const dx     = goalC - worldC;
+                const dy     = goalR - worldR;
+                const dist   = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 0.1) {
+                    w.state = 'seated';
+                    w.c = w.targetC;
+                    w.r = w.targetR;
+                    w.u = w.targetU;
+                    w.v = w.targetV;
+                } else {
+                    const step = Math.min(0.04 * dt * state.gameSpeed, dist);
+                    const nc = worldC + (dx / dist) * step;
+                    const nr = worldR + (dy / dist) * step;
+                    w.c = Math.floor(nc);
+                    w.v = nc - w.c;
+                    w.r = Math.max(0, Math.floor(nr));
+                    w.u = nr - Math.max(0, Math.floor(nr));
+                    w.facingRight = dx >= 0;
+                }
+            } else if (w.state === 'seated') {
+                w.stayTime -= dt * state.gameSpeed;
+                if (w.stayTime <= 0) {
+                    w.state = 'leaving_restaurant';
+                    w.targetC = 0;
+                    w.targetR = 0;
+                    w.targetU = 0.5;
+                    w.targetV = 0.5;
+                }
+            } else if (w.state === 'leaving_restaurant') {
+                const worldC = w.c + w.v;
+                const worldR = w.r + w.u;
+                const goalC  = w.targetC + w.targetV;
+                const goalR  = w.targetR + w.targetU;
+                const dx     = goalC - worldC;
+                const dy     = goalR - worldR;
+                const dist   = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 0.12) {
+                    state.walkers.splice(i, 1);
+                } else {
+                    const step = Math.min(0.04 * dt * state.gameSpeed, dist);
+                    const nc = worldC + (dx / dist) * step;
+                    const nr = worldR + (dy / dist) * step;
+                    w.c = Math.floor(nc);
+                    w.v = nc - w.c;
+                    w.r = Math.max(0, Math.floor(nr));
+                    w.u = nr - Math.max(0, Math.floor(nr));
+                    w.facingRight = dx >= 0;
+                }
+            }
+            w.animFrame += dt * 60 * state.gameSpeed;
+            continue;
+        }
+
         // --- Navigation Path Engine ---
         // If changing levels, must route through elevator
         const elevatorR = ELEVATOR_R;
@@ -775,33 +837,37 @@ const DRIVER_MOOD_TEXTS = ['🚗 Parked!', '🅿 Thanks!', '🔑 Sweet!'];
 const HAIR_COLORS       = ['#f59e0b', '#dc2626', '#3b82f6', '#10b981', '#ffffff', '#475569'];
 
 /**
- * Spawn diner walkers at ready+staffed restaurants and driver walkers at
- * ready+staffed parking cells, capped at 2 visitors per facility cell.
+ * Spawn diner walkers at the ground-floor restaurant and driver walkers at the
+ * ground-floor parking lot, capped at 2 visitors per facility.
  * Called every simulationStep (once per second of game time).
  */
 function triggerFacilityVisitors() {
-    for (let f = 1; f < state.hotel.length; f++) {
-        for (let r = 0; r < GRID_ROWS; r++) {
-            for (let c = 0; c < GRID_COLS; c++) {
-                const cell = state.hotel[f][r][c];
-                if (cell.status !== 'ready') continue;
+    const gf = state.groundFacilities;
+    if (!gf) return;
 
-                if (cell.type === 'restaurant' && (state.staff.chef || 0) > 0) {
-                    const present = state.walkers.filter(
-                        w => w.type === 'diner' && w.assignedFacility === cell.id
-                    ).length;
-                    if (present < 2 && Math.random() < 0.40) {
-                        _spawnFacilityVisitor('diner', cell, f, r, c);
-                    }
-                } else if (cell.type === 'parking' && (state.staff.valet || 0) > 0) {
-                    const present = state.walkers.filter(
-                        w => w.type === 'driver' && w.assignedFacility === cell.id
-                    ).length;
-                    if (present < 2 && Math.random() < 0.35) {
-                        _spawnFacilityVisitor('driver', cell, f, r, c);
-                    }
-                }
-            }
+    // Ground-floor restaurant — diners appear to the left of the hotel
+    if (gf.restaurant && gf.restaurant.status === 'ready' && (state.staff.chef || 0) > 0) {
+        const facilityId = gf.restaurant.id;
+        const present = state.walkers.filter(
+            w => w.type === 'diner' && w.assignedFacility === facilityId
+        ).length;
+        if (present < 2 && Math.random() < 0.40) {
+            // Position: virtual tile at f=0, r=0, c=-2 (left of building)
+            const fakeCell = { id: facilityId };
+            _spawnFacilityVisitor('diner', fakeCell, 0, 0, -2);
+        }
+    }
+
+    // Ground-floor parking — drivers appear to the right of the hotel
+    if (gf.parking && gf.parking.status === 'ready' && (state.staff.valet || 0) > 0) {
+        const facilityId = gf.parking.id;
+        const present = state.walkers.filter(
+            w => w.type === 'driver' && w.assignedFacility === facilityId
+        ).length;
+        if (present < 2 && Math.random() < 0.35) {
+            // Position: virtual tile at f=0, r=1, c=GRID_COLS+1 (right side)
+            const fakeCell = { id: facilityId };
+            _spawnFacilityVisitor('driver', fakeCell, 0, 1, GRID_COLS + 1);
         }
     }
 }
@@ -818,28 +884,58 @@ function _spawnFacilityVisitor(type, cell, f, r, c) {
         ? 8  + Math.random() * 12
         : 6  + Math.random() * 10;
 
-    state.walkers.push({
-        id:               `${type}_${Math.random().toString(36).substr(2, 9)}`,
-        type,
-        f,
-        r,               c,
-        u,               v,
-        targetF:          f,
-        targetR:          r,
-        targetC:          c,
-        targetU:          u,
-        targetV:          v,
-        state:            isDiner ? 'dining' : 'parked',
-        assignedFacility: cell.id,
-        stayTime,
-        speed:            0.04,
-        hairColor,
-        shirtColor:       isDiner ? '#f97316' : '#0ea5e9',
-        moodText,
-        moodTimer:        3.0,
-        animFrame:        Math.random() * 100,
-        facingRight:      true
-    });
+    if (isDiner) {
+        // Diners start near the lobby entrance and walk toward the restaurant
+        const targetU = 0.5 + Math.random() * 0.3;
+        const targetV = 0.3 + Math.random() * 0.4;
+        state.walkers.push({
+            id:               `${type}_${Math.random().toString(36).substr(2, 9)}`,
+            type,
+            f:                0,
+            r:                0,
+            c:                0,
+            u:                0.5,
+            v:                0.5,
+            targetF:          0,
+            targetR:          0,
+            targetC:          -2,
+            targetU,
+            targetV,
+            state:            'entering_restaurant',
+            assignedFacility: cell.id,
+            stayTime,
+            speed:            0.04,
+            hairColor,
+            shirtColor:       '#f97316',
+            moodText,
+            moodTimer:        3.0,
+            animFrame:        Math.random() * 100,
+            facingRight:      false
+        });
+    } else {
+        state.walkers.push({
+            id:               `${type}_${Math.random().toString(36).substr(2, 9)}`,
+            type,
+            f,
+            r,               c,
+            u,               v,
+            targetF:          f,
+            targetR:          r,
+            targetC:          c,
+            targetU:          u,
+            targetV:          v,
+            state:            'parked',
+            assignedFacility: cell.id,
+            stayTime,
+            speed:            0.04,
+            hairColor,
+            shirtColor:       '#0ea5e9',
+            moodText,
+            moodTimer:        3.0,
+            animFrame:        Math.random() * 100,
+            facingRight:      true
+        });
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

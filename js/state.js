@@ -27,8 +27,8 @@ const state = {
     },
     walkers: [], // Entities inside hotel (Guests, builders, housekeepers)
     particles: [], // Dynamic particles
-    maxRooms: 100, // up to 5 rooms × 20 guest floors
-    maxFloors: 20,
+    maxRooms: 300, // up to 5 rooms × 60 guest floors
+    maxFloors: 60,
     zoom: 1.1,
     panX: 0,
     panY: 0,
@@ -70,6 +70,11 @@ const state = {
         receptionist: 0,
         chef: 0,
         valet: 0
+    },
+    /** Ground-level standalone structures placed next to the hotel building (not in the hotel grid). */
+    groundFacilities: {
+        restaurant: null, // null = not built; { status: 'building'|'ready', buildProgress: 0, id: 'gf_restaurant' }
+        parking:    null  // same shape
     }
 };
 
@@ -169,7 +174,15 @@ function saveGame() {
                     id: cell.id
                 }))
             )
-        )
+        ),
+        groundFacilities: {
+            restaurant: state.groundFacilities && state.groundFacilities.restaurant
+                ? { status: state.groundFacilities.restaurant.status, buildProgress: state.groundFacilities.restaurant.buildProgress, id: state.groundFacilities.restaurant.id }
+                : null,
+            parking: state.groundFacilities && state.groundFacilities.parking
+                ? { status: state.groundFacilities.parking.status, buildProgress: state.groundFacilities.parking.buildProgress, id: state.groundFacilities.parking.id }
+                : null
+        }
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
     showToast('Game Saved!', 'Your hotel progress has been saved.', 'success');
@@ -183,8 +196,8 @@ function loadGame() {
         state.cash = snap.cash ?? state.cash;
         state.materials = { ...state.materials, ...snap.materials };
         state.staff = { ...state.staff, ...snap.staff };
-        state.maxRooms = Math.max(100, snap.maxRooms ?? 100);
-        state.maxFloors = Math.max(20, snap.maxFloors ?? 20);
+        state.maxRooms = Math.max(300, snap.maxRooms ?? 300);
+        state.maxFloors = Math.max(60, snap.maxFloors ?? 60);
         state.gameSpeed = snap.gameSpeed ?? 1;
         state.isoYaw = snap.isoYaw ?? 0;
         state.fun = {
@@ -227,6 +240,20 @@ function loadGame() {
         state.hotel = snap.hotel;
         state.walkers = [];
         state.particles = [];
+
+        // Restore ground facilities (new saves only; old saves default to null)
+        if (snap.groundFacilities && typeof snap.groundFacilities === 'object') {
+            state.groundFacilities = {
+                restaurant: snap.groundFacilities.restaurant
+                    ? { status: snap.groundFacilities.restaurant.status || 'building', buildProgress: snap.groundFacilities.restaurant.buildProgress ?? 0, id: snap.groundFacilities.restaurant.id || 'gf_restaurant' }
+                    : null,
+                parking: snap.groundFacilities.parking
+                    ? { status: snap.groundFacilities.parking.status || 'building', buildProgress: snap.groundFacilities.parking.buildProgress ?? 0, id: snap.groundFacilities.parking.id || 'gf_parking' }
+                    : null
+            };
+        } else {
+            state.groundFacilities = { restaurant: null, parking: null };
+        }
 
         // Re-spawn AI walkers for all hired staff (walkers are not persisted)
         for (let i = 0; i < state.staff.receptionist; i++) spawnWalker('receptionist');

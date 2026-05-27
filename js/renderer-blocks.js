@@ -636,6 +636,374 @@ const _rendererBlocks = {
         this.ctx.stroke();
     },
 
+    /**
+     * Render the ground-level restaurant structure to the LEFT of the hotel building.
+     * Centered around isometric position (col=-2, row=0.5, floor=0).
+     * Size: TILE_WIDTH*2 wide, FLOOR_HEIGHT*1.4 tall.
+     */
+    drawGroundRestaurant() {
+        const gf = state.groundFacilities && state.groundFacilities.restaurant;
+        if (!gf) return;
+
+        // Use a virtual center tile at col=-2, row=0.5, floor=0
+        const screen = isoToScreen(-2, 0.5, 0, this.canvas.width, this.canvas.height);
+        const cx = screen.x;
+        const cy = screen.y;
+
+        const tw = TILE_WIDTH * 2 * state.zoom;   // 2× tile width
+        const th = TILE_HEIGHT * 2 * state.zoom;   // standard iso tile height row
+        const d  = FLOOR_HEIGHT * 1.4 * state.zoom; // building height
+
+        // Top face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx,      cy - d);
+        this.ctx.lineTo(cx + tw, cy - d + th / 2);
+        this.ctx.lineTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx - tw, cy - d + th / 2);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#fb923c';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#9a3412';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Left face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx - tw, cy - d + th / 2);
+        this.ctx.lineTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx,      cy + th);
+        this.ctx.lineTo(cx - tw, cy + th / 2);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#ea580c';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#9a3412';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Right face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx + tw, cy - d + th / 2);
+        this.ctx.lineTo(cx + tw, cy + th / 2);
+        this.ctx.lineTo(cx,      cy + th);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#9a3412';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#7c2d12';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Signage: draw label above structure
+        const signY = cy - d - 10 * state.zoom;
+        this.ctx.font = `bold ${Math.max(9, 10 * state.zoom)}px Inter`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#fed7aa';
+        this.ctx.fillText('🍽 RESTAURANT', cx, signY);
+
+        if (gf.status === 'building') {
+            // Yellow construction progress bar on top face
+            const barW = tw * 0.8;
+            const barH = 5 * state.zoom;
+            const barX = cx - barW / 2;
+            const barY = cy - d - 4 * state.zoom;
+            this.ctx.fillStyle = '#1e293b';
+            this.ctx.fillRect(barX, barY, barW, barH);
+            this.ctx.fillStyle = '#fbbf24';
+            this.ctx.fillRect(barX, barY, barW * (gf.buildProgress / 100), barH);
+            this.ctx.font = `bold ${Math.max(7, 8 * state.zoom)}px Inter`;
+            this.ctx.fillStyle = '#e2e8f0';
+            this.ctx.fillText(`🔨 ${Math.floor(gf.buildProgress)}%`, cx, barY - 3 * state.zoom);
+        } else if (gf.status === 'ready') {
+            // Floating OPEN tag
+            const bounceOffset = Math.sin(Date.now() / 250) * 3 * state.zoom;
+            this.ctx.font = `bold ${Math.max(9, 11 * state.zoom)}px Inter`;
+            this.ctx.fillStyle = '#fb923c';
+            this.ctx.fillText('🍽 OPEN', cx, signY - 14 * state.zoom + bounceOffset);
+
+            // ── Interior details on the top face ──────────────────────────────
+            // Helper: interpolate a point on the top face diamond.
+            // u=0 → left corner, u=1 → right corner (left→right axis)
+            // v=0 → top corner, v=1 → bottom corner (top→bottom axis)
+            const topCenter = { x: cx,      y: cy - d };
+            const topRight  = { x: cx + tw, y: cy - d + th / 2 };
+            const topBottom = { x: cx,      y: cy - d + th };
+            const topLeft   = { x: cx - tw, y: cy - d + th / 2 };
+
+            function lerpPt(a, b, t) {
+                return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+            }
+            function topFacePt(u, v) {
+                // u goes left→right, v goes top→bottom across the diamond
+                return lerpPt(lerpPt(topLeft, topCenter, u), lerpPt(topBottom, topRight, u), v);
+            }
+
+            const ctx = this.ctx;
+            const z = state.zoom;
+
+            // ── Kitchen area (back third of top face, u ≈ 0.55–0.95) ──────────
+
+            // Long steel counter along the back edge
+            const kc1 = topFacePt(0.56, 0.06);
+            const kc2 = topFacePt(0.94, 0.06);
+            const kc3 = topFacePt(0.94, 0.32);
+            const kc4 = topFacePt(0.56, 0.32);
+            ctx.beginPath();
+            ctx.moveTo(kc1.x, kc1.y);
+            ctx.lineTo(kc2.x, kc2.y);
+            ctx.lineTo(kc3.x, kc3.y);
+            ctx.lineTo(kc4.x, kc4.y);
+            ctx.closePath();
+            ctx.fillStyle = '#94a3b8';
+            ctx.fill();
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Stove — small dark box on the counter
+            const ks1 = topFacePt(0.62, 0.08);
+            const ks2 = topFacePt(0.76, 0.08);
+            const ks3 = topFacePt(0.76, 0.28);
+            const ks4 = topFacePt(0.62, 0.28);
+            ctx.beginPath();
+            ctx.moveTo(ks1.x, ks1.y);
+            ctx.lineTo(ks2.x, ks2.y);
+            ctx.lineTo(ks3.x, ks3.y);
+            ctx.lineTo(ks4.x, ks4.y);
+            ctx.closePath();
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+
+            // Burner glow dots on the stove
+            const b1 = topFacePt(0.66, 0.13);
+            const b2 = topFacePt(0.72, 0.22);
+            [b1, b2].forEach(bp => {
+                ctx.beginPath();
+                ctx.arc(bp.x, bp.y, 2 * z, 0, Math.PI * 2);
+                ctx.fillStyle = '#f97316';
+                ctx.fill();
+            });
+
+            // Steam wisps above the stove
+            const steamBase = topFacePt(0.69, 0.1);
+            ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+            ctx.lineWidth = 1.2 * z;
+            for (let si = 0; si < 3; si++) {
+                const ox = (si - 1) * 4 * z;
+                ctx.beginPath();
+                ctx.moveTo(steamBase.x + ox, steamBase.y);
+                ctx.quadraticCurveTo(
+                    steamBase.x + ox + 3 * z, steamBase.y - 5 * z,
+                    steamBase.x + ox,          steamBase.y - 10 * z
+                );
+                ctx.stroke();
+            }
+
+            // ── Table area (front two-thirds, u ≈ 0.05–0.50) ─────────────────
+
+            const tables = [
+                { u: 0.22, v: 0.28 },
+                { u: 0.22, v: 0.72 }
+            ];
+
+            tables.forEach(tbl => {
+                const tp = topFacePt(tbl.u, tbl.v);
+                // Table disc (isometric ellipse approximation)
+                ctx.beginPath();
+                ctx.ellipse(tp.x, tp.y, 7 * z, 4 * z, 0, 0, Math.PI * 2);
+                ctx.fillStyle = '#92400e';
+                ctx.fill();
+                ctx.strokeStyle = '#78350f';
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
+
+                // Two chairs — small rounded rectangles beside the table
+                const chairOffsets = [
+                    { du: -0.07, dv: 0 },
+                    { du:  0.07, dv: 0 }
+                ];
+                chairOffsets.forEach(co => {
+                    const cp = topFacePt(tbl.u + co.du, tbl.v + co.dv);
+                    ctx.beginPath();
+                    ctx.ellipse(cp.x, cp.y, 4 * z, 2.5 * z, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = '#78350f';
+                    ctx.fill();
+                });
+            });
+
+            // ── Front entrance door (front-left edge) ─────────────────────────
+            const door1 = topFacePt(0.02, 0.44);
+            const door2 = topFacePt(0.12, 0.44);
+            const door3 = topFacePt(0.12, 0.56);
+            const door4 = topFacePt(0.02, 0.56);
+            ctx.beginPath();
+            ctx.moveTo(door1.x, door1.y);
+            ctx.lineTo(door2.x, door2.y);
+            ctx.lineTo(door3.x, door3.y);
+            ctx.lineTo(door4.x, door4.y);
+            ctx.closePath();
+            ctx.fillStyle = '#c2410c';
+            ctx.fill();
+            ctx.strokeStyle = '#7c2d12';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            // Handle dot
+            const handlePt = topFacePt(0.095, 0.505);
+            ctx.beginPath();
+            ctx.arc(handlePt.x, handlePt.y, 1.5 * z, 0, Math.PI * 2);
+            ctx.fillStyle = '#fcd34d';
+            ctx.fill();
+        }
+    },
+
+    /**
+     * Render the ground-level parking lot structure to the RIGHT of the hotel building.
+     * Centered around isometric position (col=GRID_COLS+1, row=0.5, floor=0).
+     * Size: TILE_WIDTH*2 wide, FLOOR_HEIGHT*1.4 tall.
+     */
+    drawGroundParking() {
+        const gf = state.groundFacilities && state.groundFacilities.parking;
+        if (!gf) return;
+
+        // Use a virtual center tile at col=GRID_COLS+1, row=0.5, floor=0
+        const screen = isoToScreen(GRID_COLS + 1, 0.5, 0, this.canvas.width, this.canvas.height);
+        const cx = screen.x;
+        const cy = screen.y;
+
+        const tw = TILE_WIDTH * 2 * state.zoom;
+        const th = TILE_HEIGHT * 2 * state.zoom;
+        const d  = FLOOR_HEIGHT * 1.4 * state.zoom;
+
+        // Top face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx,      cy - d);
+        this.ctx.lineTo(cx + tw, cy - d + th / 2);
+        this.ctx.lineTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx - tw, cy - d + th / 2);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#475569';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#1e293b';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Left face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx - tw, cy - d + th / 2);
+        this.ctx.lineTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx,      cy + th);
+        this.ctx.lineTo(cx - tw, cy + th / 2);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#334155';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#1e293b';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Right face
+        this.ctx.beginPath();
+        this.ctx.moveTo(cx,      cy - d + th);
+        this.ctx.lineTo(cx + tw, cy - d + th / 2);
+        this.ctx.lineTo(cx + tw, cy + th / 2);
+        this.ctx.lineTo(cx,      cy + th);
+        this.ctx.closePath();
+        this.ctx.fillStyle = '#1e293b';
+        this.ctx.fill();
+        this.ctx.strokeStyle = '#0f172a';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.stroke();
+
+        // Parking space divider lines on top face (2 yellow lines) + car silhouettes
+        if (gf.status === 'ready') {
+            this.ctx.strokeStyle = '#facc15';
+            this.ctx.lineWidth = 2 * state.zoom;
+
+            // Line 1: left third of top face
+            const l1a = { x: cx - tw * 0.35, y: cy - d + th * 0.325 };
+            const l1b = { x: cx - tw * 0.35 + tw * 0.35, y: cy - d + th * 0.5 };
+            this.ctx.beginPath();
+            this.ctx.moveTo(l1a.x, l1a.y);
+            this.ctx.lineTo(l1b.x, l1b.y);
+            this.ctx.stroke();
+
+            // Line 2: right third of top face
+            const l2a = { x: cx + tw * 0.0, y: cy - d + th * 0.5 };
+            const l2b = { x: cx + tw * 0.35, y: cy - d + th * 0.325 };
+            this.ctx.beginPath();
+            this.ctx.moveTo(l2a.x, l2a.y);
+            this.ctx.lineTo(l2b.x, l2b.y);
+            this.ctx.stroke();
+
+            // ── Car silhouettes on top face ───────────────────────────────────
+            // Interpolate points on the parking top-face diamond
+            const pTopCenter = { x: cx,      y: cy - d };
+            const pTopRight  = { x: cx + tw, y: cy - d + th / 2 };
+            const pTopBottom = { x: cx,      y: cy - d + th };
+            const pTopLeft   = { x: cx - tw, y: cy - d + th / 2 };
+
+            function pLerp(a, b, t) {
+                return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+            }
+            function parkFacePt(u, v) {
+                return pLerp(pLerp(pTopLeft, pTopCenter, u), pLerp(pTopBottom, pTopRight, u), v);
+            }
+
+            const carColors = ['#3b82f6', '#ef4444', '#10b981'];
+            const carSpots = [
+                { u: 0.22, v: 0.5 },
+                { u: 0.50, v: 0.5 },
+                { u: 0.78, v: 0.5 }
+            ];
+            const z = state.zoom;
+
+            carSpots.forEach((spot, idx) => {
+                const cp = parkFacePt(spot.u, spot.v);
+                // Car body ellipse
+                this.ctx.beginPath();
+                this.ctx.ellipse(cp.x, cp.y, 10 * z, 5 * z, 0, 0, Math.PI * 2);
+                this.ctx.fillStyle = carColors[idx];
+                this.ctx.fill();
+                this.ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+                this.ctx.lineWidth = 0.8;
+                this.ctx.stroke();
+
+                // Space number label
+                this.ctx.font = `bold ${Math.max(7, 8 * z)}px Inter`;
+                this.ctx.textAlign = 'center';
+                this.ctx.fillStyle = '#facc15';
+                this.ctx.fillText(String(idx + 1), cp.x, cp.y - 7 * z);
+            });
+        }
+
+        // Signage
+        const signY = cy - d - 10 * state.zoom;
+        this.ctx.font = `bold ${Math.max(9, 10 * state.zoom)}px Inter`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#cbd5e1';
+        this.ctx.fillText('🅿️ PARKING', cx, signY);
+
+        if (gf.status === 'building') {
+            const barW = tw * 0.8;
+            const barH = 5 * state.zoom;
+            const barX = cx - barW / 2;
+            const barY = cy - d - 4 * state.zoom;
+            this.ctx.fillStyle = '#1e293b';
+            this.ctx.fillRect(barX, barY, barW, barH);
+            this.ctx.fillStyle = '#fbbf24';
+            this.ctx.fillRect(barX, barY, barW * (gf.buildProgress / 100), barH);
+            this.ctx.font = `bold ${Math.max(7, 8 * state.zoom)}px Inter`;
+            this.ctx.fillStyle = '#e2e8f0';
+            this.ctx.fillText(`🔨 ${Math.floor(gf.buildProgress)}%`, cx, barY - 3 * state.zoom);
+        } else if (gf.status === 'ready') {
+            const bounceOffset = Math.sin(Date.now() / 250) * 3 * state.zoom;
+            this.ctx.font = `bold ${Math.max(9, 11 * state.zoom)}px Inter`;
+            this.ctx.fillStyle = '#94a3b8';
+            this.ctx.fillText('🅿 OPEN', cx, signY - 14 * state.zoom + bounceOffset);
+        }
+    },
+
     drawRoomStatusIcons(screen, cell) {
         const fontSize = 10 * state.zoom;
         this.ctx.font = `bold ${fontSize}px Inter`;

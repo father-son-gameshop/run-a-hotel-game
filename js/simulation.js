@@ -149,18 +149,8 @@ function triggerGuestBooking() {
     const ratingBonus = Number(getHotelRating()) * 0.1;
     let finalChance = baseChance + recBonus + ratingBonus;
 
-    let restaurants = 0;
-    let parking = 0;
-    for (let f = 1; f < state.hotel.length; f++) {
-        for (let r = 0; r < GRID_ROWS; r++) {
-            for (let c = 0; c < GRID_COLS; c++) {
-                const cell = state.hotel[f][r][c];
-                if (cell.status !== 'ready') continue;
-                if (cell.type === 'restaurant') restaurants++;
-                if (cell.type === 'parking') parking++;
-            }
-        }
-    }
+    const restaurants = state.groundFacilities?.restaurant?.status === 'ready' ? 1 : 0;
+    const parking     = state.groundFacilities?.parking?.status    === 'ready' ? 1 : 0;
     finalChance += Math.min(0.14, restaurants * 0.07);
     finalChance += Math.min(0.1, parking * 0.05);
 

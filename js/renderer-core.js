@@ -164,6 +164,10 @@ const CanvasRenderer = {
 
         this.drawGround();
 
+        // Ground-level standalone facilities (restaurant left, parking right of hotel)
+        if (state.groundFacilities && state.groundFacilities.restaurant) this.drawGroundRestaurant();
+        if (state.groundFacilities && state.groundFacilities.parking)    this.drawGroundParking();
+
         // 1. Draw Glass Elevator Column Track (Behind the rooms)
         this.drawElevatorShaftBackLine();
 
