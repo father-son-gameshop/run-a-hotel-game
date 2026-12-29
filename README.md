@@ -1,5 +1,7 @@
 # Grand Hotel Blueprint
 
+*A game from [Father & Son Game Shop](https://github.com/father-son-gameshop).*
+
 **Run a hotel** in the browser — an isometric hotel tycoon where you buy materials, build and upgrade suites, hire staff, and keep guests flowing while balancing payroll and construction.
 
 <p align="center">
@@ -53,7 +55,7 @@ If anything fails to load (some environments block `file://` CDNs), use Option B
 **Option B — local HTTP server (recommended)**
 
 ```bash
-cd /path/to/run-a-hotel
+cd run-a-hotel-game   # the cloned repo folder
 python3 -m http.server 8765
 ```
 
