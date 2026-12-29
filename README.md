@@ -1,5 +1,7 @@
 # Grand Hotel Blueprint
 
+**▶ [Play now](https://father-son-gameshop.github.io/run-a-hotel-game/)** The AI advisor needs an API key, so it does not work online.
+
 *A game from [Father & Son Game Shop](https://github.com/father-son-gameshop).*
 
 **Run a hotel** in the browser — an isometric hotel tycoon where you buy materials, build and upgrade suites, hire staff, and keep guests flowing while balancing payroll and construction.
